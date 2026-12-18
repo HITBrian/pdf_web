@@ -1,10 +1,14 @@
 services:
   gateway:
     image: caddy:2.11
+    environment:
+      SITE_ADDRESS: ":80"
     ports:
       - "127.0.0.1:${WEB_PORT:-1010}:80"
     volumes:
       - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
     depends_on: [web, matomo]
     restart: unless-stopped
   web:
@@ -66,3 +70,5 @@ networks:
 volumes:
   db_data:
   matomo_data:
+  caddy_data:
+  caddy_config:

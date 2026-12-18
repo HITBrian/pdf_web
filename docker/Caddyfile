@@ -1,4 +1,4 @@
-:80 {
+{$SITE_ADDRESS} {
   header {
     Referrer-Policy "strict-origin"
     X-Content-Type-Options nosniff

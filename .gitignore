@@ -3,3 +3,6 @@ node_modules/
 .next/
 *.log
 *.ndjson
+*.pem
+*.key
+sample-*.pdf

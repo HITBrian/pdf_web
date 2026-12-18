@@ -14,17 +14,32 @@
 
 用 `docker compose down` 停止服務並保留資料。下次再執行 `.\start.cmd` 即可。請妥善備份 `.env`，不要將本機測試密碼帶到正式環境。
 
-## Ubuntu 首次啟動（已安裝 Docker Compose）
+## Ubuntu 公開部署
 
-在專案根目錄執行：
+使用專案內的 Caddy。先將域名的 DNS 指到伺服器，確認 TCP 80、443 可從外部連入且沒有其他服務佔用。如需 HTTP/3，另開 UDP 443。Matomo 管理頁、Next.js、Gotenberg 和 MySQL 均不需要公開連接埠。
+
+在 Ubuntu 專案根目錄執行。已有 .env 時保留原來的密碼。
 
 ```sh
-sh init.sh
-docker compose up -d --build
-docker compose ps
+[ -f .env ] || sh init.sh
+nano .env
 ```
 
-init.sh 只執行一次，會建立權限 600 的 .env。保留此檔並另行安全備份。既有 MySQL volume 不會因修改 .env 自動更換密碼。
+僅在 Ubuntu 的 .env 新增或更新以下兩行。將 example.com 換成自己的域名，不加 https:// 或路徑。若 www 也有設定 DNS，可填 `SITE_ADDRESS=example.com, www.example.com`。
+
+```dotenv
+SITE_ADDRESS=example.com
+COMPOSE_FILE=compose.yaml:compose.cloud.yaml
+```
+
+```sh
+sudo docker compose config --quiet
+sudo docker compose up -d --build --wait
+sudo docker compose logs --tail 50 gateway
+curl -I https://example.com
+```
+
+Cloud 配置會啟用公開 HTTPS 並將 HTTP 轉到 HTTPS。憑證保存在 caddy_data。若無域名，先使用預設本機模式，不要加入上述兩行。使用無根模式 Docker 時請先確認能綁定 80 和 443。請勿將 .env 或私鑰提交至 Git。
 
 ## 服務位址
 
@@ -35,16 +50,12 @@ init.sh 只執行一次，會建立權限 600 的 .env。保留此檔並另行�
 | Next.js | web:3030 | Compose 內部，直接執行 npm run dev 或 npm start 也使用 3030 |
 | Gotenberg | gotenberg:4040 | 僅限內部 PDF 轉換網路 |
 
-MySQL 僅供 Matomo 在 Docker 內部使用。對外開站時請將 HTTPS 反向代理指向 127.0.0.1:1010，允許 59 MB 請求，並設定存取控制、限流和資料保存期限。請勿公開安裝精靈或資料庫。
-
-部分 Linux 環境的無根模式 Docker 無法綁定低於 1024 的連接埠。遇到此限制時，可在 .env 設定 `WEB_PORT=4040`，並同步調整反向代理的目標位址。
+MySQL 僅供 Matomo 使用。正式環境請使用 HTTPS 域名，1010 僅作本機開發入口。公開前請設定限流、資料保存期限，並確認隱私告知與授權要求。
 
 ## Matomo 首次設定
 
-1. 本機測試直接跳到第 2 步。遠端部署時，從自己的電腦建立 SSH 通道，將 user@host 換成伺服器帳號與位址。
-   `ssh -L 2020:127.0.0.1:2020 -L 5050:127.0.0.1:1010 user@host`
-   通道建立後，本機可用 http://127.0.0.1:5050 預覽網站。若伺服器已改用 WEB_PORT=4040，請將指令最後的 1010 改為 4040。
-2. 開啟 http://127.0.0.1:2020，完成安裝精靈。MySQL 主機 db，帳號和資料庫名稱都是 analytics，密碼為 .env 的 ANALYTICS_PASSWORD。建立自己的管理員及網站，填寫網站正式網址。前端已整合追蹤碼。若網站 ID 非 1，在 .env 設定 SITE_ID 並執行 `docker compose up -d web`。
+1. 本機測試直接跳到第 2 步。遠端部署時，從自己的電腦執行 `ssh -i "私鑰路徑" -N -L 5050:127.0.0.1:2020 user@host`，替換私鑰路徑及帳號位址，保持通道開啟。
+2. 本機測試開啟 http://127.0.0.1:2020，遠端部署透過通道開啟 http://127.0.0.1:5050，完成安裝精靈。MySQL 主機 db，帳號和資料庫名稱都是 analytics，密碼為 .env 的 ANALYTICS_PASSWORD。建立自己的管理員及網站，填寫網站正式網址。前端已整合追蹤碼。若網站 ID 非 1，在 .env 設定 SITE_ID 並執行 `docker compose up -d web`。
 3. 直接開啟首頁測試，在 Matomo 即時訪客報表確認。瀏覽器啟用 Do Not Track 時不載入追蹤碼。
 
 首頁載入時自動啟用無 Cookie 統計，包括瀏覽、來源網域、瀏覽器與裝置、心跳、連結、開始填寫、離開已填欄位、驗證錯誤、選圖張數、PDF 生成結果。未傳送欄位值、檔名或圖片，不錄製畫面或按鍵。無 Cookie 會影響回訪識別。預設代理下 Matomo 可能只看到代理 IP，地理位置及訪客辨識受限。未設定付費外掛。
@@ -65,12 +76,13 @@ MySQL 僅供 Matomo 在 Docker 內部使用。對外開站時請將 HTTPS 反向
 
 ## 更新
 
-保留相同目錄名稱、.env、db_data 和 matomo_data，先備份資料庫及 Matomo 設定。不要執行 `docker compose down -v`。
+保留相同目錄名稱、.env、db_data、matomo_data、caddy_data 和 caddy_config，先備份資料庫及 Matomo 設定。不要執行 `docker compose down -v`。
 
 透過 SSH 更新原始碼後，在同一目錄執行：
 
 ```sh
-docker compose up -d --build
+git pull --ff-only
+sudo docker compose up -d --build --wait
 ```
 
 若日後自行建置並推送網站映像，在 .env 設定 WEB_IMAGE 為完整倉庫路徑及標籤，然後執行：
