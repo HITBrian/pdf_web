@@ -1,0 +1,28 @@
+:80 {
+  header {
+    Referrer-Policy "strict-origin"
+    X-Content-Type-Options nosniff
+    X-Frame-Options DENY
+    Cache-Control "no-store"
+  }
+  @stats {
+    path /matomo.js /matomo.php
+    method GET POST
+  }
+  handle @stats {
+    request_body {
+      max_size 128KB
+    }
+    reverse_proxy matomo:80 {
+      header_up -Cookie
+      header_up -Authorization
+      header_down -Set-Cookie
+    }
+  }
+  handle {
+    request_body {
+      max_size 59MB
+    }
+    reverse_proxy web:3030
+  }
+}

@@ -1,0 +1,68 @@
+services:
+  gateway:
+    image: caddy:2.11
+    ports:
+      - "127.0.0.1:${WEB_PORT:-1010}:80"
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+    depends_on: [web, matomo]
+    restart: unless-stopped
+  web:
+    build: .
+    image: ${WEB_IMAGE:-web-practise:local}
+    environment:
+      PORT: "3030"
+      SITE_ID: ${SITE_ID:-1}
+    depends_on:
+      gotenberg:
+        condition: service_healthy
+    networks: [default, render]
+    restart: unless-stopped
+  gotenberg:
+    image: gotenberg/gotenberg:8
+    command: ["gotenberg", "--api-port=4040", "--chromium-disable-javascript=true"]
+    networks: [render]
+    tmpfs:
+      - /tmp:mode=1777,size=512m
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:4040/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+  db:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: ${ROOT_PASSWORD:?run start.cmd or sh init.sh}
+      MYSQL_DATABASE: analytics
+      MYSQL_USER: analytics
+      MYSQL_PASSWORD: ${ANALYTICS_PASSWORD:?run start.cmd or sh init.sh}
+    volumes:
+      - db_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysql -h127.0.0.1 -uanalytics analytics -e 'SELECT 1'"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+  matomo:
+    image: matomo:5-apache
+    ports:
+      - "127.0.0.1:${ADMIN_PORT:-2020}:80"
+    environment:
+      MATOMO_DATABASE_HOST: db
+      MATOMO_DATABASE_USERNAME: analytics
+      MATOMO_DATABASE_PASSWORD: ${ANALYTICS_PASSWORD}
+      MATOMO_DATABASE_DBNAME: analytics
+    volumes:
+      - matomo_data:/var/www/html
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+networks:
+  render:
+    internal: true
+volumes:
+  db_data:
+  matomo_data:
